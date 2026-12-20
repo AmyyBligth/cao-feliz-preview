@@ -52,9 +52,6 @@ button,input,select{font:inherit;color:inherit}
 .chamado span{display:inline-block}
 .chamado .l{display:inline-block;transform-origin:50% 100%}
 .chamado.falando .l{animation:silaba var(--t) var(--abano) both}
-.chamado.gritando{animation:grita 1.1s var(--abano) both}
-@keyframes grita{0%{transform:scale(1)}30%{transform:scale(1.22)}100%{transform:scale(1)}}
-.chamado{transform-origin:0 100%}
 @keyframes silaba{0%{transform:translateY(.18em);opacity:0}100%{transform:none;opacity:1}}
 .resposta{margin-top:8px;font-size:16px;min-height:1.5em;opacity:0;transition:opacity .3s}
 .resposta.on{opacity:1}
@@ -227,7 +224,7 @@ section{position:relative}
         <input id="nomeCao" name="nome" maxlength="18" placeholder="Nome do seu cão" enterkeyhint="go">
         <button class="btn" type="submit">Chamar <span class="bx" aria-hidden="true">🐾</span></button>
       </form>
-      <p class="som"><span id="somTxt">A equipe chama em voz alta.</span> <button type="button" id="somBtn" aria-pressed="true">Desligar o som</button></p>
+      <p class="som"><span id="somTxt">A turma late de volta.</span> <button type="button" id="somBtn" aria-pressed="true">Desligar o som</button></p>
       <p class="alp-note">Conceito de prévia não oficial — feito pelo Amity Luna Studio para mostrar ao Cão Feliz Hotel e Creche o que é possível. Não é o site oficial do negócio.</p>
     </div>
   </div>
@@ -341,7 +338,7 @@ section{position:relative}
   </div>
   <div class="wrap">
     <p class="alp-note">Conceito de prévia não oficial — feito pelo Amity Luna Studio para mostrar ao Cão Feliz Hotel e Creche o que é possível. Não é o site oficial do negócio.</p>
-    <p class="cred">Fotos e nomes dos cães: posts públicos do Instagram @caofelizhotelecreche.</p>
+    <p class="cred">Fotos e nomes dos cães: posts públicos do Instagram @caofelizhotelecreche. <!-- Latidos: "Barking of a dog.ogg" e "Barking of a dog 2.ogg", de Amada44, Wikimedia Commons, CC BY-SA 3.0; recortados (latido-1 = um latido, latido-2 = dois latidos), distribuidos sob a mesma licenca. --> Latidos: “Barking of a dog” 1 e 2, de <a href="https://commons.wikimedia.org/wiki/File:Barking_of_a_dog.ogg" rel="noopener">Amada44 no Wikimedia Commons</a>, <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.pt-br" rel="noopener">CC BY-SA 3.0</a>, recortados.</p>
   </div>
 </footer>
 
@@ -436,61 +433,44 @@ function soletrar(nome){
   chamadoEl.appendChild(s);
   void chamadoEl.offsetWidth;chamadoEl.classList.add("falando");
 }
-/* voz: só no toque em "Chamar". Se a fala não sair, assobio de dois tons (WebAudio). */
-var vozes=[];
-function lerVozes(){try{vozes=speechSynthesis.getVoices()||[]}catch(e){vozes=[]}return vozes}
-function vozPT(){
-  var pt=vozes.filter(function(v){return /^pt[-_]BR/i.test(v.lang)});
-  if(!pt.length)pt=vozes.filter(function(v){return /^pt/i.test(v.lang)});
-  return pt[0]||null;
-}
-if("speechSynthesis" in window){
-  lerVozes();
-  try{speechSynthesis.addEventListener("voiceschanged",lerVozes)}catch(e){speechSynthesis.onvoiceschanged=lerVozes}
-}
-function assobio(ctx){
-  if(!ctx)return;
-  try{
-    if(ctx.state==="suspended")ctx.resume();
-    var t=ctx.currentTime+.02,o=ctx.createOscillator(),g=ctx.createGain();
-    o.type="sine";o.connect(g);g.connect(ctx.destination);
-    // fiu-fiuu: sobe no primeiro tom, desce e sobe no segundo
-    o.frequency.setValueAtTime(1150,t);o.frequency.exponentialRampToValueAtTime(1750,t+.16);
-    o.frequency.setValueAtTime(1050,t+.24);o.frequency.exponentialRampToValueAtTime(2050,t+.5);
-    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.22,t+.03);
-    g.gain.linearRampToValueAtTime(.0001,t+.19);g.gain.linearRampToValueAtTime(.22,t+.27);
-    g.gain.linearRampToValueAtTime(.0001,t+.58);
-    o.start(t);o.stop(t+.62);
-  }catch(e){}
-}
-function nomeGrande(){chamadoEl.classList.remove("gritando");void chamadoEl.offsetWidth;chamadoEl.classList.add("gritando")}
-function dizer(nome){
-  falar(nome);
-  if(!som)return;
-  // 1) assobio de dois tons imediatamente, dentro do próprio toque: sempre soa
-  var AC=window.AudioContext||window.webkitAudioContext,ctx=null;
-  try{if(AC){ctx=new AC();ctx.resume&&ctx.resume()}}catch(e){ctx=null}
-  assobio(ctx);nomeGrande();
-  // 2) depois do assobio, tenta falar o nome; se onstart não vier em 800 ms, desiste neste toque
-  if(!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window))return;
-  try{speechSynthesis.cancel();speechSynthesis.resume()}catch(e){}
-  function fala(){
-    try{
-      var saiu=false;
-      var u=new SpeechSynthesisUtterance(nome+"!");u.lang="pt-BR";u.rate=1;u.pitch=1.15;u.volume=1;
-      var v=vozPT();if(v)u.voice=v;
-      u.onstart=function(){saiu=true};
-      speechSynthesis.speak(u);
-      setTimeout(function(){if(!saiu){try{speechSynthesis.cancel()}catch(e){}}},800);
-    }catch(e){}
+/* ---------- som: latidos reais (WebAudio: decode uma vez, BufferSource + GainNode) ---------- */
+var LATIDOS=["assets/latido-1.mp3","assets/latido-2.mp3"];
+var actx=null,bufs=[],interagiu=false,carregando=null;
+function audioPronto(){
+  if(!actx){
+    var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
+    try{actx=new AC()}catch(e){return null}
   }
-  setTimeout(function(){
-    if(lerVozes().length){fala();return}
-    var feito=false,tent=0;
-    function vai(){if(feito)return;feito=true;lerVozes();fala()}
-    try{speechSynthesis.addEventListener("voiceschanged",vai,{once:true})}catch(e){}
-    (function tenta(){if(feito)return;if(lerVozes().length||tent++>=5){vai();return}setTimeout(tenta,80)})();
-  },350);
+  if(actx.state==="suspended"){try{actx.resume()}catch(e){}}
+  if(!carregando){
+    carregando=Promise.all(LATIDOS.map(function(u,k){
+      return fetch(u).then(function(r){if(!r.ok)throw 0;return r.arrayBuffer()})
+        .then(function(ab){return new Promise(function(ok,no){actx.decodeAudioData(ab,ok,no)})})
+        .then(function(bf){bufs[k]=bf}).catch(function(){});
+    }));
+  }
+  return actx;
+}
+function primeiroToque(){
+  if(interagiu)return;interagiu=true;audioPronto();
+  ["pointerdown","keydown","touchstart"].forEach(function(t){window.removeEventListener(t,primeiroToque,true)});
+}
+["pointerdown","keydown","touchstart"].forEach(function(t){window.addEventListener(t,primeiroToque,{capture:true,passive:true})});
+// cada cão tem o próprio tom: variação pequena de velocidade pelo nome
+function tomDe(nome){var s=0;for(var i=0;i<nome.length;i++)s=(s*31+nome.charCodeAt(i))%997;return .88+(s%27)/100}
+function latir(nome,vol){
+  falar(nome);                       // a onda visual acompanha o latido
+  if(!som)return;
+  var c=audioPronto();if(!c)return;
+  var toca=function(){
+    var opts=bufs.filter(Boolean);if(!opts.length)return;
+    var bf=opts[(nome.length+Math.floor(Math.random()*2))%opts.length];
+    var src=c.createBufferSource(),g=c.createGain();
+    src.buffer=bf;src.playbackRate.value=tomDe(nome);
+    g.gain.value=Math.max(.04,Math.min(1,vol));
+    src.connect(g);g.connect(c.destination);src.start();
+  };
+  if(bufs.filter(Boolean).length)toca();else carregando.then(toca);
 }
 function mostra(i){
   imgs.forEach(function(im,k){im.classList.toggle("on",k===i)});
@@ -526,15 +506,14 @@ $("formChamar").addEventListener("submit",function(ev){
   if(!n){$("nomeCao").focus();$("nomeCao").placeholder="Digite o nome dele";return}
   pausaAte=performance.now()+9000;
   resp.classList.remove("on");
-  soletrar(n);dizer(n);
+  soletrar(n);latir(n,1);
   setTimeout(function(){mostra(-1);resp.innerHTML='<b>chamado</b> <a href="#recado">reservar a vaga</a>';resp.classList.add("on")},560);
   setMeuCao(n);
 });
 $("somBtn").addEventListener("click",function(){
   som=!som;this.setAttribute("aria-pressed",String(som));
   this.textContent=som?"Desligar o som":"Ligar o som";
-  $("somTxt").textContent=som?"A equipe chama em voz alta.":"Chamada sem som, só a onda.";
-  if(!som&&"speechSynthesis" in window)speechSynthesis.cancel();
+  $("somTxt").textContent=som?"A turma late de volta.":"Chamada sem latidos, só a onda.";
 });
 
 /* ---------- a turma ---------- */
@@ -556,7 +535,7 @@ function chamaNome(n,i,b){
   $("atNome").textContent=n+"!";
   var m=$("mini");m.innerHTML="";
   if(i>=0){var im=document.createElement("img");im.src=imgs[i].src;im.alt="Retrato de "+n+" na formatura";m.appendChild(im)}
-  falar(n);
+  latir(n,1);
 }
 
 var turmaVis=false,ultimoToque=0,ti=0,botoes=[].slice.call(nomesEl.querySelectorAll("button"));
@@ -571,6 +550,39 @@ setInterval(function(){
   falar(n);
 },1500);
 (function(){var m=$("mini"),im=document.createElement("img");im.src=imgs[0].src;im.alt="";m.appendChild(im)})();
+
+/* ---------- revezamento: a cada ~4 s um cão perto do centro da tela se apresenta latindo ---------- */
+var alvos=[],ultimoApres=null,medindo=false;
+function medir(){
+  medindo=false;
+  var cy=innerHeight/2,cx=innerWidth/2,diag=Math.hypot(innerWidth,innerHeight)/2;
+  var lista=[{el:$("retrato"),hero:true}].concat(botoes.map(function(b,k){return {el:b,k:k}}));
+  alvos=lista.map(function(o){
+    var r=o.el.getBoundingClientRect();
+    var d=Math.hypot(r.left+r.width/2-cx,r.top+r.height/2-cy);
+    o.dist=d;o.vol=Math.max(.06,1-d/(diag*1.6));   // centro = 1, longe = baixo
+    return o;
+  }).sort(function(a,b){return a.dist-b.dist});
+}
+function agenda(){if(!medindo){medindo=true;requestAnimationFrame(medir)}}
+addEventListener("scroll",agenda,{passive:true});addEventListener("resize",agenda);
+function volDe(el){agenda();for(var i=0;i<alvos.length;i++)if(alvos[i].el===el)return alvos[i].vol;return 1}
+setInterval(function(){
+  if(!interagiu||!som||document.hidden)return;
+  medir();
+  var chave=function(a){return a.hero?"hero:"+FOTOS[idx]:a.el};
+  var o=alvos.find(function(a){return chave(a)!==ultimoApres})||alvos[0];if(!o)return;
+  ultimoApres=chave(o);
+  if(o.hero){latir(FOTOS[idx],o.vol);return}
+  if(performance.now()-ultimoToque<4000)return;
+  var b=o.el,n=TURMA[o.k];
+  document.querySelectorAll("#nomes .chamando").forEach(function(x){x.classList.remove("chamando")});
+  b.classList.add("chamando");$("atRot").textContent="Se apresentando";$("atNome").textContent=n+"!";
+  var m=$("mini");m.innerHTML="";
+  if(b.classList.contains("foto1")){var im=document.createElement("img");im.src=imgs[fotoIdx[n]].src;im.alt="";m.appendChild(im)}
+  latir(n,o.vol);
+},4000);
+medir();
 
 /* ---------- o recado ---------- */
 function dataBR(v){if(!v)return"";var p=v.split("-");return p[2]+"/"+p[1]}
