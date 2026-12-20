@@ -467,29 +467,30 @@ function nomeGrande(){chamadoEl.classList.remove("gritando");void chamadoEl.offs
 function dizer(nome){
   falar(nome);
   if(!som)return;
-  // contexto de áudio criado dentro do próprio toque, pronto para o fallback
+  // 1) assobio de dois tons imediatamente, dentro do próprio toque: sempre soa
   var AC=window.AudioContext||window.webkitAudioContext,ctx=null;
   try{if(AC){ctx=new AC();ctx.resume&&ctx.resume()}}catch(e){ctx=null}
-  var saiu=false,caiu=false;
-  function fallback(){if(saiu||caiu)return;caiu=true;assobio(ctx);nomeGrande()}
-  if(!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window)){fallback();return}
+  assobio(ctx);nomeGrande();
+  // 2) depois do assobio, tenta falar o nome; se onstart não vier em 800 ms, desiste neste toque
+  if(!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window))return;
+  try{speechSynthesis.cancel();speechSynthesis.resume()}catch(e){}
   function fala(){
     try{
+      var saiu=false;
       var u=new SpeechSynthesisUtterance(nome+"!");u.lang="pt-BR";u.rate=1;u.pitch=1.15;u.volume=1;
       var v=vozPT();if(v)u.voice=v;
       u.onstart=function(){saiu=true};
-      u.onerror=function(){fallback()};
       speechSynthesis.speak(u);
-      setTimeout(function(){if(!saiu&&!speechSynthesis.speaking)fallback()},1500);
-    }catch(e){fallback()}
+      setTimeout(function(){if(!saiu){try{speechSynthesis.cancel()}catch(e){}}},800);
+    }catch(e){}
   }
-  try{speechSynthesis.cancel();speechSynthesis.resume()}catch(e){}
-  if(lerVozes().length){fala();return}
-  // vozes ainda carregando: espera o voiceschanged ou nova tentativa curta, sem sair da janela do toque
-  var feito=false,tent=0;
-  function vai(){if(feito)return;feito=true;lerVozes();fala()}
-  try{speechSynthesis.addEventListener("voiceschanged",vai,{once:true})}catch(e){}
-  (function tenta(){if(feito)return;if(lerVozes().length||tent++>=5){vai();return}setTimeout(tenta,80)})();
+  setTimeout(function(){
+    if(lerVozes().length){fala();return}
+    var feito=false,tent=0;
+    function vai(){if(feito)return;feito=true;lerVozes();fala()}
+    try{speechSynthesis.addEventListener("voiceschanged",vai,{once:true})}catch(e){}
+    (function tenta(){if(feito)return;if(lerVozes().length||tent++>=5){vai();return}setTimeout(tenta,80)})();
+  },350);
 }
 function mostra(i){
   imgs.forEach(function(im,k){im.classList.toggle("on",k===i)});
